@@ -1,8 +1,8 @@
 #!/usr/bin/env perl
-use Data::Printer;
 use DBI;
 use Fcntl qw(:flock);
 use HTTP::Request::Common qw(GET DELETE POST);
+use IPC::Open2;
 use JSON::XS;
 use LWP::UserAgent;
 use constant {
@@ -10,7 +10,7 @@ use constant {
     ALERTABLE_QUERY_RATE    => 350,
     PUSHOVER_URL            => q{https://api.pushover.net/1/messages.json},
 };
-use vars qw(@SERIES $DB $UA);
+use vars qw(@SERIES $DB $UA $JSON);
 use common::sense;
 
 if (!flock(DATA, LOCK_EX | LOCK_NB)) {
@@ -48,7 +48,15 @@ foreach my $column (@SERIES) {
     ));
 }
 
+$DB->do(q{CREATE TABLE IF NOT EXISTS `expenditure` (
+    `id`        INTEGER PRIMARY KEY,
+    `timestamp` INTEGER UNIQUE,
+    `cents`     INTEGER
+)});
+
 $UA = LWP::UserAgent->new;
+
+$JSON = JSON::XS->new->utf8;
 
 #
 # 1. get current stats
@@ -78,7 +86,7 @@ die($res2->status_line) unless ($res2->is_success);
 # store stats in DB
 #
 
-my $stats = JSON::XS->new->utf8->decode($res1->decoded_content);
+my $stats = $JSON->decode($res1->decoded_content);
 
 my $timestamp = delete($stats->{timestamp});
 
@@ -128,6 +136,17 @@ my $curr_rate = $r2->{count} / ($r2->{timestamp} - $r1->{timestamp});
 my $prev_rate = $r1->{count} / ($r1->{timestamp} - $r0->{timestamp});
 
 printf(STDERR qq{query rate is %.1fqps (previously %.1fqps)\n}, $curr_rate, $prev_rate);
+
+undef $/;
+
+open2(my $flyctl, undef, qw(flyctl billing --json));
+my $billing = $JSON->decode($flyctl->getline);
+$flyctl->close;
+
+$DB->prepare(q{INSERT INTO `expenditure` (`timestamp`, `cents`) VALUES (?, ?)})->execute(
+    time(),
+    $billing->{period}->{usage_cents},
+);
 
 my $alert;
 
