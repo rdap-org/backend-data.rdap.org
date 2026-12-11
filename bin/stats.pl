@@ -54,7 +54,7 @@ $DB->do(q{CREATE TABLE IF NOT EXISTS `expenditure` (
     `cents`     INTEGER
 )});
 
-$UA = LWP::UserAgent->new;
+$UA = LWP::UserAgent->new(timeout => 30);
 
 $JSON = JSON::XS->new->utf8;
 
