@@ -139,9 +139,11 @@ printf(STDERR qq{query rate is %.1fqps (previously %.1fqps)\n}, $curr_rate, $pre
 
 undef $/;
 
-open2(my $flyctl, undef, qw(flyctl billing --json));
+my $pid = open2(my $flyctl, undef, qw(flyctl billing --json));
 my $billing = $JSON->decode($flyctl->getline);
 $flyctl->close;
+
+waitpid($pid, 0);
 
 $DB->prepare(q{INSERT INTO `expenditure` (`timestamp`, `cents`) VALUES (?, ?)})->execute(
     time(),
